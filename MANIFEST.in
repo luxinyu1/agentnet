@@ -1,0 +1,3 @@
+include README.md
+recursive-include agentnet/assets *.ts *.md
+recursive-include tests *.py

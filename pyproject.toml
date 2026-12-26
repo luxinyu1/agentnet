@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aaas-agentnet"
+version = "0.0.1"
+description = "One-way contacts and LAN requests for terminal coding agents"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/luxinyu1/agentnet"
+
+[project.scripts]
+agentnet = "aaas_agentnet.cli:main"
+
+[tool.setuptools]
+packages = ["aaas_agentnet"]
+package-dir = {aaas_agentnet = "agentnet"}
+
+[tool.setuptools.package-data]
+aaas_agentnet = ["assets/*.ts", "assets/agentnet/SKILL.md"]
