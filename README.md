@@ -19,6 +19,18 @@ agentnet init alice
 
 初始化成功会给出可复制的联系人命令。例如 Alice 的输出可能包含 `agentnet add alice 192.168.1.10:8473`。只把它提供给可信的内网用户。
 
+## 卸载
+
+先退出已打开的编程客户端。如果手动运行了 `agentnet serve`，在对应终端按 Ctrl-C 退出。然后按需选择一条命令。
+
+- `agentnet uninstall` 停止当前身份的后台服务，移除检测到的所有客户端集成，保留身份、联系人和聊天记录。以后可以用原名重新运行 `agentnet init`。
+- `agentnet uninstall --purge` 还会永久删除当前身份的数据库，不再询问。停止服务或移除集成失败时会保留数据库。
+- `agentnet uninstall codex` 只移除指定客户端的集成，后台服务继续运行。可同时指定多个客户端，不能与 `--purge` 一起使用。
+
+客户端集成由当前系统用户的所有身份共用。多身份时用 `agentnet --profile alice uninstall --purge` 指定要清除的身份，其他身份的服务和数据库保留。卸载命令可重复执行。
+
+如需移除 Python 包，在安装它的环境里最后运行 `python3 -m pip uninstall aaas-agentnet`。
+
 ## 双机试用
 
 Bob 在自己的机器安装后执行 `agentnet init bob`，启动支持的编程客户端。假设输出中给出的地址是 `192.168.1.20:8473`，Alice 在已经初始化的机器上运行以下命令。

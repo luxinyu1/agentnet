@@ -50,9 +50,13 @@ class Node:
         self.sid = sid
         self.send = send
 
+    def connect(self):
+        # Only init may create a database. Late hooks must not recreate a purged profile.
+        return sqlite3.connect(self.file.absolute().as_uri() + "?mode=rw", uri=True)
+
     @contextmanager
     def tx(self):
-        db = sqlite3.connect(self.file,timeout=5)
+        db = self.connect()
         db.row_factory = sqlite3.Row
         try:
             db.execute("BEGIN IMMEDIATE")

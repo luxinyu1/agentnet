@@ -136,6 +136,39 @@ def stop(node):
     return {"state":"stopped"}
 
 
+def uninstall(node, clients, *, purge=False):
+    """Stop this profile before removing shared client integrations."""
+    if clients:
+        if purge:
+            raise ValueError("Use agentnet uninstall --purge without client names")
+        return integrations.install(clients, True)
+
+    path = node.file
+    if path.is_symlink():
+        raise ValueError(f"Refusing symlink: {path}")
+    exists = path.exists()
+    if exists:
+        # AGENTNET_HOME may also contain unrelated databases.
+        with node.tx() as db:
+            tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if not {"identity", "contacts", "messages", "sessions"} <= tables or not db.execute(
+                    "SELECT name,addr FROM identity").fetchone():
+                raise ValueError(f"Unrecognized AgentNet profile: {path}")
+        node.load()
+        stop(node)
+        with node.tx() as db:
+            db.execute("DELETE FROM listeners")
+
+    result = integrations.install([], True)
+    if purge and exists:
+        if status(node)["state"] != "stopped":
+            raise ValueError("Service restarted during uninstall. Retry after stopping it.")
+        path.unlink()
+    return {**result, "profile":path.stem, "service":{"state":"stopped" if exists else "absent"},
+            "purged":purge and exists,
+            "next":"Restart clients. To remove the Python package, run python3 -m pip uninstall aaas-agentnet."}
+
+
 def _bind(node, flexible):
     host, port = transport.endpoint(node.addr)
     try:
@@ -161,7 +194,7 @@ def _run(node, token, flexible):
             node.addr = f"{host}:{port}"
             db.execute("UPDATE identity SET addr=?", (node.addr,))
         heartbeat = time.monotonic()
-        with closing(sqlite3.connect(node.file)) as db:
+        with closing(node.connect()) as db:
             while db.execute("SELECT 1 FROM service WHERE token=? AND state='running'", (token,)).fetchone():
                 server.handle_request()
                 if time.monotonic() - heartbeat >= HEARTBEAT:

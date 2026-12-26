@@ -4,7 +4,6 @@ import http.client
 import ipaddress
 import json
 import os
-import sqlite3
 import time
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -105,7 +104,7 @@ def serve_session(node, runtime):
     startup = time.monotonic() + 12
     server = None
     try:
-        with closing(sqlite3.connect(node.file)) as db:
+        with closing(node.connect()) as db:
             while os.getppid() == parent and not db.execute("SELECT 1 FROM service").fetchone():
                 row = db.execute("SELECT runtime,state FROM sessions WHERE sid=?", (node.sid,)).fetchone()
                 # SessionStart registration and the background hook may run in either order.

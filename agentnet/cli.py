@@ -45,7 +45,7 @@ def parser():
         ("open", "", "Re-enable the current session"),
         ("leave", "", "Mark this session dormant"),
         ("install", "clients*", "Install integrations for detected clients"),
-        ("uninstall", "clients*", "Remove AgentNet integrations"),
+        ("uninstall", "clients*", "Stop this profile and remove integrations, or remove only named clients"),
         ("hook", "runtime", "Read a client hook event on stdin"),
     ]:
         cmd = commands.add_parser(op, help=help_text)
@@ -54,6 +54,10 @@ def parser():
             cmd.add_argument(field.rstrip("*"), nargs="*" if field.endswith("*") else None)
         if op == "init":
             cmd.add_argument("address", nargs="?", help="Override detected LAN IPv4[:PORT] (default 8473)")
+        if op == "uninstall":
+            cmd.description = help_text
+            cmd.add_argument("--purge", action="store_true",
+                             help="Permanently delete this profile's identity, contacts and messages (no client names)")
         if op in ("ask","send","result"):
             cmd.add_argument("--wait", type=int, default=0, metavar="SECONDS")
         if op == "hook":
@@ -89,9 +93,12 @@ def execute(ns):
     if ns.op == "hook":
         from .integrations import hook
         return hook(node, ns.runtime, listen=ns.listen, serve=ns.serve)
-    if ns.op in ("install", "uninstall"):
+    if ns.op == "install":
         from .integrations import install
-        return install(ns.clients, ns.op == "uninstall")
+        return install(ns.clients, False)
+    if ns.op == "uninstall":
+        from .service import uninstall
+        return uninstall(node, ns.clients, purge=ns.purge)
     if ns.op == "chat":
         from .chat import chat
         return chat(node, ns.name)

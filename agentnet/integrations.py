@@ -101,7 +101,7 @@ def detect_clients():
 def install(clients, remove):
     dirs = client_dirs()
     clients = clients or detect_clients()
-    if not clients or set(clients)-set(dirs):
+    if (not clients and not remove) or set(clients)-set(dirs):
         raise ValueError("Choose installed clients: claude, codex, pi")
     changes = {}
     for key in clients:

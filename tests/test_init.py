@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -71,6 +72,86 @@ class Setup(unittest.TestCase):
             self.assertEqual(result["address"],"127.0.0.1:9321")
             self.assertIn("Loopback", " ".join(result["warnings"]))
             self.assertIn("CLI only", " ".join(result["warnings"]))
+
+    def test_uninstall_preserves_profile_and_removes_shared_integrations(self):
+        self.node.init("alice","127.0.0.1")
+        self.run_cli("add","bob","127.0.0.2")
+        self.run_cli("install","pi","codex","claude")
+        with self.node.tx() as db:
+            db.execute("INSERT INTO listeners VALUES ('sid','token')")
+        result = self.run_cli("uninstall")
+        self.assertFalse(result["purged"])
+        self.assertEqual(set(result["clients"]), {"pi","codex","claude"})
+        self.assertEqual(self.run_cli("whoami")["service"]["state"], "stopped")
+        self.assertEqual(self.run_cli("contacts")[0]["name"], "bob")
+        with self.node.tx() as db:
+            self.assertIsNone(db.execute("SELECT * FROM listeners").fetchone())
+        self.assertFalse((self.home/".pi/agent/extensions/agentnet.ts").exists())
+        self.assertFalse((self.home/".claude/skills/agentnet/SKILL.md").exists())
+        self.assertEqual(json.loads((self.home/".codex/hooks.json").read_text()), {})
+        self.assertEqual(self.run_cli("uninstall")["changed"], [])
+
+    def test_purge_only_selected_profile_and_no_recreation(self):
+        self.node.init("alice","127.0.0.1")
+        other = Node(self.node.file.parent, "other")
+        other.init("bob","127.0.0.2")
+        keep = other.file.parent/"notes.txt"
+        keep.write_text("keep")
+        result = self.run_cli("--profile","other","uninstall","--purge")
+        self.assertTrue(result["purged"])
+        self.assertEqual(result["clients"], [])
+        self.assertEqual(self.run_cli("whoami")["name"], "alice")
+        self.assertEqual(keep.read_text(), "keep")
+        with self.assertRaises(sqlite3.OperationalError):
+            with other.tx():
+                pass
+        self.assertFalse(self.run_cli("--profile","other","uninstall","--purge")["purged"])
+        self.assertFalse(other.file.exists())
+
+    def test_uninstall_without_init_and_selective_removal(self):
+        self.run_cli("install","pi","codex")
+        self.run_cli("uninstall")
+        self.assertFalse(self.node.file.exists())
+        self.assertFalse((self.home/".pi/agent/extensions/agentnet.ts").exists())
+        self.node.init("alice","127.0.0.1")
+        self.run_cli("install","pi","codex")
+        with patch("agentnet.service.stop") as stop:
+            with self.assertRaisesRegex(ValueError,"without client names"):
+                self.run_cli("uninstall","pi","--purge")
+            self.assertTrue((self.home/".pi/agent/extensions/agentnet.ts").exists())
+            self.run_cli("uninstall","pi")
+            stop.assert_not_called()
+        self.assertFalse((self.home/".pi/agent/extensions/agentnet.ts").exists())
+        self.assertTrue((self.home/".codex/skills/agentnet/SKILL.md").exists())
+        self.assertTrue(self.node.file.exists())
+
+    def test_failed_uninstall_keeps_data(self):
+        self.node.init("alice","127.0.0.1")
+        self.run_cli("install","codex")
+        skill = self.home/".codex/skills/agentnet/SKILL.md"
+        with patch("agentnet.service.stop",side_effect=ValueError("timeout")):
+            with self.assertRaisesRegex(ValueError,"timeout"):
+                self.run_cli("uninstall","--purge")
+        self.assertTrue(skill.exists())
+        skill.write_text("custom")
+        with self.assertRaisesRegex(ValueError,"modified file"):
+            self.run_cli("uninstall","--purge")
+        self.assertEqual(skill.read_text(),"custom")
+        self.assertEqual(self.node.load()["name"],"alice")
+
+    def test_purge_refuses_unrelated_database_and_symlink(self):
+        self.node.file.parent.mkdir()
+        db = sqlite3.connect(self.node.file)
+        db.execute("CREATE TABLE other(value)")
+        db.close()
+        with self.assertRaisesRegex(ValueError,"Unrecognized"):
+            self.run_cli("uninstall","--purge")
+        self.assertTrue(self.node.file.exists())
+        link = self.node.file.parent/"link.sqlite3"
+        link.symlink_to(self.node.file)
+        with self.assertRaisesRegex(ValueError,"symlink"):
+            self.run_cli("--profile","link","uninstall","--purge")
+        self.assertTrue(link.is_symlink())
 
     def test_modified_config_does_not_block_other_clients(self):
         path = self.home/".codex/skills/agentnet/SKILL.md"
@@ -155,6 +236,11 @@ class Setup(unittest.TestCase):
             peer.init("bob","127.0.0.1:8473" if address!="127.0.0.1:8473" else "127.0.0.1:8474")
             peer.call("add","alice",address)
             self.assertEqual(peer.call("discover","alice"),[])
+            self.assertEqual(run("uninstall")["service"]["state"],"stopped")
+            self.assertEqual(run("whoami")["service"]["state"],"stopped")
+            run("init","alice",address)
+            self.assertTrue(run("uninstall","--purge")["purged"])
         finally:
-            run("stop")
-        self.assertEqual(run("whoami")["service"]["state"],"stopped")
+            if self.node.file.exists():
+                run("stop")
+        self.assertFalse(self.node.file.exists())
