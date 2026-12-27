@@ -27,6 +27,8 @@ agentnet init alice
 - `agentnet uninstall --purge` 还会永久删除当前身份的数据库，不再询问。停止服务或移除集成失败时会保留数据库。
 - `agentnet uninstall codex` 只移除指定客户端的集成，后台服务继续运行。可同时指定多个客户端，不能与 `--purge` 一起使用。
 
+卸载会清理空的 `skills/agentnet/` 目录，包括旧版本留下的空目录。目录中有其他文件时会保留目录和这些文件。若手动修改过 `SKILL.md`，卸载会报错并保留该文件。
+
 客户端集成由当前系统用户的所有身份共用。多身份时用 `agentnet --profile alice uninstall --purge` 指定要清除的身份，其他身份的服务和数据库保留。卸载命令可重复执行。
 
 如需移除 Python 包，在安装它的环境里最后运行 `python3 -m pip uninstall aaas-agentnet`。

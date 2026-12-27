@@ -1,4 +1,5 @@
 """Install only namespaced hooks and skills. No trust settings are changed."""
+import errno
 import hashlib
 import json
 import os
@@ -104,9 +105,15 @@ def install(clients, remove):
     if (not clients and not remove) or set(clients)-set(dirs):
         raise ValueError("Choose installed clients: claude, codex, pi")
     changes = {}
+    skill_dirs = []
     for key in clients:
         base = dirs[key]
-        files = {base/"skills/agentnet/SKILL.md": (ASSETS/"agentnet/SKILL.md").read_text()}
+        skill_dir = base/"skills/agentnet"
+        if skill_dir.is_symlink():
+            raise ValueError(f"Refusing symlink: {skill_dir}")
+        if remove and skill_dir.is_dir():
+            skill_dirs.append(skill_dir)
+        files = {skill_dir/"SKILL.md": (ASSETS/"agentnet/SKILL.md").read_text()}
         if key == "pi":
             files[base/"extensions/agentnet.ts"] = (ASSETS/"pi.ts").read_text()
         else:
@@ -158,6 +165,15 @@ def install(clients, remove):
             path.unlink()
         else:
             atomic(path, content)
+    # Also clean up empty directories left by older uninstallers.
+    for path in skill_dirs:
+        try:
+            path.rmdir()
+        except OSError as exc:
+            if exc.errno not in (errno.ENOENT, errno.ENOTEMPTY, errno.EEXIST):
+                raise
+        else:
+            changes[path] = None
     return {"clients":clients, "changed":[str(p) for p in changes],
             "next":"Restart clients." if remove else
             "Restart clients and review hooks. Anyone on the trusted LAN who knows your name "

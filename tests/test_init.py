@@ -87,9 +87,38 @@ class Setup(unittest.TestCase):
         with self.node.tx() as db:
             self.assertIsNone(db.execute("SELECT * FROM listeners").fetchone())
         self.assertFalse((self.home/".pi/agent/extensions/agentnet.ts").exists())
-        self.assertFalse((self.home/".claude/skills/agentnet/SKILL.md").exists())
+        for base in (".pi/agent", ".codex", ".claude"):
+            skills = self.home/base/"skills"
+            self.assertTrue(skills.is_dir())
+            self.assertFalse((skills/"agentnet").exists())
+            self.assertIn(str(skills/"agentnet"), result["changed"])
         self.assertEqual(json.loads((self.home/".codex/hooks.json").read_text()), {})
         self.assertEqual(self.run_cli("uninstall")["changed"], [])
+
+    def test_uninstall_keeps_custom_files_and_cleans_old_empty_skill_dirs(self):
+        self.run_cli("install","codex")
+        skill = self.home/".codex/skills/agentnet"
+        notes = skill/".notes"
+        notes.write_text("keep")
+        old = self.home/".claude/skills/agentnet"
+        old.mkdir(parents=True)
+        self.run_cli("uninstall","codex")
+        self.assertFalse((skill/"SKILL.md").exists())
+        self.assertTrue(old.is_dir())
+        self.assertEqual(self.run_cli("uninstall","--purge")["changed"], [str(old)])
+        self.assertFalse(old.exists())
+        self.assertEqual(notes.read_text(), "keep")
+
+    def test_uninstall_refuses_linked_skill_directory(self):
+        self.run_cli("install","codex")
+        skill = self.home/".codex/skills/agentnet"
+        target = self.home/"shared"
+        skill.rename(target)
+        skill.symlink_to(target, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError,"symlink"):
+            self.run_cli("uninstall","codex")
+        self.assertTrue((target/"SKILL.md").is_file())
+        self.assertTrue(skill.is_symlink())
 
     def test_purge_only_selected_profile_and_no_recreation(self):
         self.node.init("alice","127.0.0.1")
